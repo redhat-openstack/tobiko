@@ -350,15 +350,16 @@ def deploy_ipv4_ovn_lb(protocol: str = _constants.PROTOCOL_TCP,
                           servers_stacks=servers_stacks)
 
 
-@tobiko.interworker_synched('deploy_dual_stack_ovn_lb')
-def deploy_dual_stack_ovn_lb(
+def deploy_dual_stack_lb(
+        provider: str,
         vip_subnet_id: str,
         additional_vip_subnet_id: str,
-        protocol: str = _constants.PROTOCOL_TCP,
-        protocol_port: int = 80,
-        lb_algorithm: str = _constants.LB_ALGORITHM_SOURCE_IP_PORT,
+        protocol: str,
+        protocol_port: int,
+        lb_algorithm: str,
+        ipv6_members: bool,
         servers_stacks=None):
-    """Deploy OVN LB with one IPv4 and one IPv6 VIP.
+    """Deploy an LB of the given provider with one IPv4 and one IPv6 VIP.
 
     The primary and additional VIP can use either address family, as long as
     the load balancer has one IPv4 VIP and one IPv6 VIP. Adds both IPv4 and
@@ -375,18 +376,25 @@ def deploy_dual_stack_ovn_lb(
     families allocated, or waits for both VIPs on an existing LB. The
     dual-stack traffic test also waits after deploy.
 
+    :param provider: the loadbalancer provider: amphora or ovn
+    :param ipv6_members: also add an IPv6 member for each server stack. OVN
+        needs it, as VIP and member must be the same address family.
+        Amphora pools can mix address families, so there it is better to add
+        only IPv4 members: with IPv4 and IPv6 members for the same server in
+        one pool, ROUND_ROBIN can send consecutive requests to the same
+        server and the traffic check would fail.
     :param vip_subnet_id: subnet for the primary VIP
     :param additional_vip_subnet_id: subnet for the additional VIP; the two
         subnets must provide one IPv4 and one IPv6 VIP
     :returns: ``(load_balancer, listener, pool)`` with refreshed LB including
         allocated ``additional_vips``.
     """
-    lb_name = _constants.LB_OVN_DUAL_NAME
-    listener_name = _constants.LISTENER_OVN_DUAL_NAME
-    pool_name = _constants.POOL_OVN_DUAL_NAME
-    member_prefix = _constants.MEMBER_OVN_DUAL_NAME_PREFIX
-    member_v6_prefix = _constants.MEMBER_OVN_DUAL_V6_NAME_PREFIX
-    provider = octavia.OVN_PROVIDER
+    names = _constants.OCTAVIA_DUAL_STACK_NAMES[provider]
+    lb_name = names['lb']
+    listener_name = names['listener']
+    pool_name = names['pool']
+    member_prefix = names['member']
+    member_v6_prefix = names['member_v6']
 
     lb = ensure_dual_stack_ovn_load_balancer(
         lb_name, provider,
@@ -445,6 +453,9 @@ def deploy_dual_stack_ovn_lb(
                 LOG.debug('Member %s was deployed successfully with id %s',
                           member.name, member.id)
 
+            if not ipv6_members:
+                continue
+
             member_v6_name = member_v6_prefix + str(idx)
             member_v6 = octavia.find_member(member_name=member_v6_name,
                                             pool=pool.id)
@@ -467,7 +478,51 @@ def deploy_dual_stack_ovn_lb(
     refreshed = _waiters.wait_for_dual_stack_vips(lb.id)
     if refreshed is None:
         tobiko.fail(
-            'Octavia OVN did not allocate both IPv4 and IPv6 VIPs on load '
-            'balancer %s (id=%s)' % (lb_name, lb.id))
+            'Octavia %s did not allocate both IPv4 and IPv6 VIPs on load '
+            'balancer %s (id=%s)' % (provider, lb_name, lb.id))
     lb = refreshed
     return lb, listener, pool
+
+
+@tobiko.interworker_synched('deploy_dual_stack_ovn_lb')
+def deploy_dual_stack_ovn_lb(
+        vip_subnet_id: str,
+        additional_vip_subnet_id: str,
+        protocol: str = _constants.PROTOCOL_TCP,
+        protocol_port: int = 80,
+        lb_algorithm: str = _constants.LB_ALGORITHM_SOURCE_IP_PORT,
+        servers_stacks=None):
+    """Deploy an OVN provider LB with one IPv4 and one IPv6 VIP."""
+    return deploy_dual_stack_lb(
+        provider=octavia.OVN_PROVIDER,
+        vip_subnet_id=vip_subnet_id,
+        additional_vip_subnet_id=additional_vip_subnet_id,
+        protocol=protocol,
+        protocol_port=protocol_port,
+        lb_algorithm=lb_algorithm,
+        ipv6_members=True,
+        servers_stacks=servers_stacks)
+
+
+@tobiko.interworker_synched('deploy_dual_stack_amphora_lb')
+def deploy_dual_stack_amphora_lb(
+        vip_subnet_id: str,
+        additional_vip_subnet_id: str,
+        protocol: str = _constants.PROTOCOL_HTTP,
+        protocol_port: int = 80,
+        lb_algorithm: str = _constants.LB_ALGORITHM_ROUND_ROBIN,
+        servers_stacks=None):
+    """Deploy an amphora provider LB with one IPv4 and one IPv6 VIP.
+
+    Only IPv4 members are added (amphora can balance IPv6 VIP traffic to
+    IPv4 members), so ROUND_ROBIN alternates strictly between servers.
+    """
+    return deploy_dual_stack_lb(
+        provider=octavia.AMPHORA_PROVIDER,
+        vip_subnet_id=vip_subnet_id,
+        additional_vip_subnet_id=additional_vip_subnet_id,
+        protocol=protocol,
+        protocol_port=protocol_port,
+        lb_algorithm=lb_algorithm,
+        ipv6_members=False,
+        servers_stacks=servers_stacks)
