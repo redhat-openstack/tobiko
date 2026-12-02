@@ -69,6 +69,13 @@ POOL_OVN_DUAL_NAME = 'tobiko_octavia_tcp_dual_pool'
 MEMBER_OVN_DUAL_NAME_PREFIX = 'tobiko_octavia_tcp_dual_member'
 MEMBER_OVN_DUAL_V6_NAME_PREFIX = 'tobiko_octavia_tcp_dual_member_v6_'
 
+# Octavia amphora provider dual-stack (IPv4 and IPv6 VIPs)
+LB_AMP_DUAL_NAME = 'tobiko_octavia_amphora_dual_lb'
+LISTENER_AMP_DUAL_NAME = 'tobiko_octavia_http_dual_listener'
+POOL_AMP_DUAL_NAME = 'tobiko_octavia_http_dual_pool'
+MEMBER_AMP_DUAL_NAME_PREFIX = 'tobiko_octavia_http_dual_member'
+MEMBER_AMP_DUAL_V6_NAME_PREFIX = 'tobiko_octavia_http_dual_member_v6_'
+
 # Providers/lb-names dictionary
 OCTAVIA_PROVIDERS_NAMES = {
     'lb': {
@@ -91,4 +98,22 @@ OCTAVIA_PROVIDERS_NAMES = {
         AMPHORA_PROVIDER: HM_AMP_NAME,
         OVN_PROVIDER: HM_OVN_NAME,
     }
+}
+
+# Providers/dual-stack resources names dictionary
+OCTAVIA_DUAL_STACK_NAMES = {
+    AMPHORA_PROVIDER: {
+        'lb': LB_AMP_DUAL_NAME,
+        'listener': LISTENER_AMP_DUAL_NAME,
+        'pool': POOL_AMP_DUAL_NAME,
+        'member': MEMBER_AMP_DUAL_NAME_PREFIX,
+        'member_v6': MEMBER_AMP_DUAL_V6_NAME_PREFIX,
+    },
+    OVN_PROVIDER: {
+        'lb': LB_OVN_DUAL_NAME,
+        'listener': LISTENER_OVN_DUAL_NAME,
+        'pool': POOL_OVN_DUAL_NAME,
+        'member': MEMBER_OVN_DUAL_NAME_PREFIX,
+        'member_v6': MEMBER_OVN_DUAL_V6_NAME_PREFIX,
+    },
 }

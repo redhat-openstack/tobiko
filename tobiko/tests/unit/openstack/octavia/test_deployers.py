@@ -178,3 +178,111 @@ class Ipv6VipFromLoadBalancerTest(testtools.TestCase):
         find_vip.return_value = None
         lb = SimpleNamespace(additional_vips=[])
         self.assertIsNone(_deployers.ipv6_vip_from_load_balancer(lb))
+
+
+class DeployDualStackLbTest(testtools.TestCase):
+
+    def _deploy(self, provider):
+        lb = SimpleNamespace(id='lb-1')
+        with mock.patch.object(_deployers, 'ensure_dual_stack_ovn_load_'
+                               'balancer', return_value=lb) as ensure, \
+                mock.patch.object(_deployers.octavia, 'find_listener',
+                                  return_value=SimpleNamespace(id='l-1')), \
+                mock.patch.object(_deployers.octavia, 'find_pool',
+                                  return_value=SimpleNamespace(id='p-1')), \
+                mock.patch.object(_waiters, 'wait_for_dual_stack_vips',
+                                  return_value=lb):
+            _deployers.deploy_dual_stack_lb(
+                provider=provider, protocol='TCP', protocol_port=80,
+                lb_algorithm='ROUND_ROBIN', ipv6_members=True,
+                **SUBNETS)
+        return ensure
+
+    def test_amphora_uses_amphora_names(self):
+        ensure = self._deploy('amphora')
+        ensure.assert_called_once_with(
+            'tobiko_octavia_amphora_dual_lb', 'amphora', **SUBNETS)
+
+    def test_ovn_uses_ovn_names(self):
+        ensure = self._deploy('ovn')
+        ensure.assert_called_once_with(
+            'tobiko_octavia_ovn_dual_lb', 'ovn', **SUBNETS)
+
+
+class DualStackLbAlgorithmTest(testtools.TestCase):
+    """Check the pool algorithm and protocol each provider wrapper uses."""
+
+    def _deploy(self, deploy, **kwargs):
+        lb = SimpleNamespace(id='lb-1')
+        octavia = _deployers.octavia
+        with mock.patch.object(_deployers, 'ensure_dual_stack_ovn_load_'
+                               'balancer', return_value=lb), \
+                mock.patch.object(octavia, 'find_listener',
+                                  return_value=SimpleNamespace(id='l-1')), \
+                mock.patch.object(octavia, 'find_pool', return_value=None), \
+                mock.patch.object(octavia, 'create_pool',
+                                  return_value=SimpleNamespace(
+                                      id='p-1', name='pool')) as create_pool, \
+                mock.patch.object(octavia, 'wait_for_status'), \
+                mock.patch.object(_waiters, 'wait_for_dual_stack_vips',
+                                  return_value=lb):
+            deploy(**SUBNETS, **kwargs)
+        return create_pool.call_args[0][0]
+
+    def test_ovn_defaults_to_source_ip_port(self):
+        pool_kwargs = self._deploy(_deployers.deploy_dual_stack_ovn_lb)
+        self.assertEqual('SOURCE_IP_PORT', pool_kwargs['lb_algorithm'])
+        self.assertEqual('TCP', pool_kwargs['protocol'])
+        self.assertEqual('tobiko_octavia_tcp_dual_pool',
+                         pool_kwargs['name'])
+
+    def test_amphora_defaults_to_round_robin(self):
+        pool_kwargs = self._deploy(_deployers.deploy_dual_stack_amphora_lb)
+        self.assertEqual('ROUND_ROBIN', pool_kwargs['lb_algorithm'])
+        self.assertEqual('HTTP', pool_kwargs['protocol'])
+        self.assertEqual('tobiko_octavia_http_dual_pool',
+                         pool_kwargs['name'])
+
+    def test_algorithm_can_be_overridden(self):
+        pool_kwargs = self._deploy(_deployers.deploy_dual_stack_amphora_lb,
+                                   lb_algorithm='LEAST_CONNECTIONS')
+        self.assertEqual('LEAST_CONNECTIONS', pool_kwargs['lb_algorithm'])
+
+
+class DualStackLbMembersTest(testtools.TestCase):
+
+    def _created_members(self, deploy):
+        lb = SimpleNamespace(id='lb-1')
+        octavia = _deployers.octavia
+        network = SimpleNamespace(ipv4_subnet_id='s4', ipv6_subnet_id='s6')
+        servers = [SimpleNamespace(fixed_ipv4='10.0.0.%d' % i,
+                                   fixed_ipv6='fd00::%d' % i,
+                                   network_stack=network)
+                   for i in (1, 2)]
+        with mock.patch.object(_deployers, 'ensure_dual_stack_ovn_load_'
+                               'balancer', return_value=lb), \
+                mock.patch.object(octavia, 'find_listener',
+                                  return_value=SimpleNamespace(id='l-1')), \
+                mock.patch.object(octavia, 'find_pool',
+                                  return_value=SimpleNamespace(id='p-1')), \
+                mock.patch.object(octavia, 'find_member',
+                                  return_value=None), \
+                mock.patch.object(octavia, 'create_member',
+                                  return_value=SimpleNamespace(
+                                      id='m', name='m')) as create_member, \
+                mock.patch.object(octavia, 'wait_for_status'), \
+                mock.patch.object(_waiters, 'wait_for_dual_stack_vips',
+                                  return_value=lb):
+            deploy(servers_stacks=servers, **SUBNETS)
+        return [c[0][0]['address'] for c in create_member.call_args_list]
+
+    def test_ovn_adds_ipv4_and_ipv6_members(self):
+        addresses = self._created_members(
+            _deployers.deploy_dual_stack_ovn_lb)
+        self.assertEqual(
+            ['10.0.0.1', 'fd00::1', '10.0.0.2', 'fd00::2'], addresses)
+
+    def test_amphora_adds_only_ipv4_members(self):
+        addresses = self._created_members(
+            _deployers.deploy_dual_stack_amphora_lb)
+        self.assertEqual(['10.0.0.1', '10.0.0.2'], addresses)

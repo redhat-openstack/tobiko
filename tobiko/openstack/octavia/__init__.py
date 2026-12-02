@@ -115,7 +115,9 @@ HM_OVN_NAME = _constants.HM_OVN_NAME
 get_external_subnet = _deployers.get_external_subnet
 deploy_ipv4_amphora_lb = _deployers.deploy_ipv4_amphora_lb
 deploy_ipv4_ovn_lb = _deployers.deploy_ipv4_ovn_lb
+deploy_dual_stack_lb = _deployers.deploy_dual_stack_lb
 deploy_dual_stack_ovn_lb = _deployers.deploy_dual_stack_ovn_lb
+deploy_dual_stack_amphora_lb = _deployers.deploy_dual_stack_amphora_lb
 has_dual_stack_tenant_network = _deployers.has_dual_stack_tenant_network
 skip_unless_has_dual_stack_tenant = (
     _deployers.skip_unless_has_dual_stack_tenant)
