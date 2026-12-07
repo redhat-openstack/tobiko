@@ -289,3 +289,27 @@ class TestWaitForAllOcpPodsRunning(_case.TobikoUnitTest):
         self.assertRaises(
             tobiko.RetryTimeLimitError,
             _openshift.wait_for_all_ocp_pods_running, timeout=60)
+
+
+class TestGetOcpNodeBootId(_case.TobikoUnitTest):
+
+    def setUp(self):
+        super().setUp()
+        self.mock_oc = mock.patch.object(_openshift, 'oc').start()
+        self.addCleanup(mock.patch.stopall)
+
+    def test_returns_boot_id(self):
+        node = mock.Mock()
+        node.as_dict.return_value = {
+            'status': {'nodeInfo': {'bootID': 'a4f1'}}}
+        self.mock_oc.selector.return_value.objects.return_value = [node]
+        self.assertEqual('a4f1',
+                         _openshift.get_ocp_node_boot_id('master-0'))
+
+    def test_raises_when_node_is_not_found(self):
+        """A wrong node name must not surface as IndexError."""
+        self.mock_oc.selector.return_value.objects.return_value = []
+        ex = self.assertRaises(
+            _openshift.OcpNodeNotFound,
+            _openshift.get_ocp_node_boot_id, 'master-0')
+        self.assertIn('master-0', str(ex))

@@ -195,6 +195,10 @@ class OcpControlPlanePatchFailed(tobiko.TobikoException):
     message = ("OpenStackControlPlane {strategy}-patch failed: {error}")
 
 
+class OcpNodeNotFound(tobiko.TobikoException):
+    message = "No OCP node named {node_name!r}"
+
+
 def assert_controlplane_ready():
     """Assert the OpenStackControlPlane CR reports Ready.
 
@@ -897,8 +901,10 @@ def get_ocp_node_boot_id(node_name: str) -> str:
     This does not require scheduling a pod on the node.
     """
     # oc.selector("nodes") does not need to run on a specific OCP project
-    node = oc.selector(f'{OCP_NODES}/{node_name}').objects()[0]
-    return node.as_dict()['status']['nodeInfo']['bootID']
+    nodes = oc.selector(f'{OCP_NODES}/{node_name}').objects()
+    if not nodes:
+        raise OcpNodeNotFound(node_name=node_name)
+    return nodes[0].as_dict()['status']['nodeInfo']['bootID']
 
 
 def wait_for_ocp_node_rebooted(node_name: str, previous_boot_id: str,

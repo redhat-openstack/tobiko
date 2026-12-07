@@ -352,10 +352,14 @@ class OcpNode(rhosp.RhospNode):
            evicted and rescheduled to other nodes during the outage.
         4. The openstackcontrolplane CR to report Ready again.
         """
-        previous_boot_id = _openshift.get_ocp_node_boot_id(self.name)
-        _openshift.disrupt_ocp_node(self.name, disrupt_method)
-        _openshift.wait_for_ocp_node_rebooted(self.name, previous_boot_id)
-        _openshift.wait_for_ocp_node_pods_running(self.name)
+        # NOTE: Kubernetes node objects can be named with the FQDN while
+        # the topology node name has the domain stripped, so address the
+        # node by its hostname.
+        node_name = self.hostname or self.name
+        previous_boot_id = _openshift.get_ocp_node_boot_id(node_name)
+        _openshift.disrupt_ocp_node(node_name, disrupt_method)
+        _openshift.wait_for_ocp_node_rebooted(node_name, previous_boot_id)
+        _openshift.wait_for_ocp_node_pods_running(node_name)
         _openshift.wait_for_all_ocp_pods_running()
         cp_name = _openshift.get_controlplane_name()
         _openshift.wait_for_controlplane_ready(cp_name)

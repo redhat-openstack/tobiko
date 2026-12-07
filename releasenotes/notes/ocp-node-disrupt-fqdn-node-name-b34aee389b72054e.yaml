@@ -1,0 +1,10 @@
+---
+fixes:
+  - |
+    The OCP node reboot fault tests now address the node by its full
+    hostname, that is the Kubernetes node object name, instead of the
+    topology node name that has the domain stripped. Nodes whose hostname
+    is a FQDN, for example ``master-0.ocp.openstack.lab``, were never
+    found and the reboot was aborted with an ``IndexError`` before
+    anything happened. A missing node is now reported with a clear
+    ``OcpNodeNotFound`` error.
